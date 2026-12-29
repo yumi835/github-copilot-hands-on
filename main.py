@@ -6,6 +6,11 @@ API_URL = "https://api.open-meteo.com/v1/forecast"
 CITY_COORDINATES = {
     "東京": (35.6762, 139.6503),
     "大阪": (34.6937, 135.5023),
+    "福岡": (33.5902, 130.4017),
+    "札幌": (43.0618, 141.3545),
+    "名古屋": (35.1815, 136.9066),
+    "岡山": (34.6551, 133.9195),
+    "沖縄": (26.2124, 127.6809),
 }
 
 WEATHER_INFO = {
@@ -80,8 +85,18 @@ def fetch_forecast(city: str) -> pd.DataFrame:
     )
 
 
-st.set_page_config(page_title="週間天気予報", page_icon="🌤️")
-city = st.selectbox("都市を選択してください", list(CITY_COORDINATES))
+city_options = list(CITY_COORDINATES)
+selected_city = st.session_state.get("city", city_options[0])
+if selected_city not in CITY_COORDINATES:
+    selected_city = city_options[0]
+
+st.set_page_config(page_title=f"{selected_city}の週間天気予報", page_icon="🌤️")
+city = st.selectbox(
+    "都市を選択してください",
+    city_options,
+    index=city_options.index(selected_city),
+    key="city",
+)
 st.title(f"🌤️ {city}の週間天気予報")
 st.caption("予報データ: Open-Meteo")
 
