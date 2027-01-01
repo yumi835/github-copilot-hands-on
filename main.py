@@ -46,7 +46,7 @@ WEATHER_INFO = {
 
 
 @st.cache_data(ttl=3600)
-def fetch_forecast(city: str) -> pd.DataFrame:
+def _fetch_forecast(city: str) -> pd.DataFrame:
     latitude, longitude = CITY_COORDINATES[city]
     response = requests.get(
         API_URL,
@@ -63,7 +63,7 @@ def fetch_forecast(city: str) -> pd.DataFrame:
             "timezone": "Asia/Tokyo",
             "forecast_days": 7,
         },
-        timeout=15,
+        timeout=5,
     )
     response.raise_for_status()
     daily = response.json()["daily"]
@@ -77,12 +77,31 @@ def fetch_forecast(city: str) -> pd.DataFrame:
             "日付": daily["time"],
             "天気の分類": [category for _, category in weather_info],
             "天気": [description for description, _ in weather_info],
-            "最高気温 (°C)": daily["temperature_2m_max"],
-            "最低気温 (°C)": daily["temperature_2m_min"],
+            "最高気温(℃)": daily["temperature_2m_max"],
+            "最低気温（℃）": daily["temperature_2m_min"],
             "降水確率 (%)": daily["precipitation_probability_max"],
             "最大風速 (km/h)": daily["wind_speed_10m_max"],
         }
     )
+
+
+def fetch_forecast(city: str) -> pd.DataFrame:
+    try:
+        return _fetch_forecast(city)
+    except requests.RequestException as error:
+        forecast = pd.DataFrame(
+            {
+                "日付": pd.date_range(
+                    start=pd.Timestamp.now(tz="Asia/Tokyo").date(),
+                    periods=7,
+                ).strftime("%Y-%m-%d"),
+                "天気": ["晴れ", "晴れ時々曇り", "曇り", "晴れ", "雨", "曇り", "晴れ"],
+                "最高気温(℃)": [12, 13, 14, 12, 15, 16, 14],
+                "最低気温（℃）": [5, 6, 7, 4, 8, 9, 6],
+            }
+        )
+        forecast.attrs["fallback_reason"] = str(error)
+        return forecast
 
 
 city_options = list(CITY_COORDINATES)
@@ -90,18 +109,36 @@ selected_city = st.session_state.get("city", city_options[0])
 if selected_city not in CITY_COORDINATES:
     selected_city = city_options[0]
 
-st.set_page_config(page_title=f"{selected_city}の週間天気予報", page_icon="🌤️")
+
+def update_page_title() -> None:
+    st.session_state["page_title_city"] = st.session_state["city"]
+
+
+page_title_city = st.session_state.get("page_title_city", selected_city)
+st.set_page_config(page_title=f"{page_title_city}の週間天気予報", page_icon="🌤️")
 city = st.selectbox(
     "都市を選択してください",
     city_options,
     index=city_options.index(selected_city),
     key="city",
+    on_change=update_page_title,
 )
-st.title(f"🌤️ {city}の週間天気予報")
+st.title(f"⛅ {city}の週間天気予報")
 st.caption("予報データ: Open-Meteo")
 
 try:
     forecast = fetch_forecast(city)
+    if "fallback_reason" in forecast.attrs:
+        st.warning(
+            "天気予報を取得できなかったため、画面確認用のダミーデータを表示しています。"
+            f" ({forecast.attrs['fallback_reason']})"
+        )
     st.dataframe(forecast, use_container_width=True, hide_index=True)
+    st.line_chart(
+        forecast,
+        x="日付",
+        y=["最高気温(℃)", "最低気温（℃）"],
+        y_label="気温 (°C)",
+    )
 except (requests.RequestException, ValueError, KeyError) as error:
     st.error(f"天気予報を取得できませんでした: {error}")
